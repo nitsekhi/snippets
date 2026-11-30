@@ -1,15 +1,20 @@
 (async()=>{
 const cp=typeof copy=='function'?copy:null;
 const isObj=x=>x&&typeof x=='object';
-let data=null,size=0;const orig=JSON.parse;
-JSON.parse=function(t){const r=orig.apply(this,arguments);try{if(typeof t=='string'&&t.length>size&&isObj(r)){size=t.length;data=r}}catch(e){}return r};
-try{(0,eval)([...document.querySelectorAll('script')].sort((a,b)=>b.textContent.length-a.textContent.length)[0].textContent)}catch(e){console.log('RERUN ERROR: '+e.message)}
-for(let i=0;i<150&&size<2000;i++)await new Promise(r=>setTimeout(r,200));
-await new Promise(r=>setTimeout(r,500));
-JSON.parse=orig;
-if(!data||size<2000){console.log('NO DATA CAPTURED (size='+size+')');return}
+let data=null,size=0;const tried=[];
+const html=document.documentElement.outerHTML;
+const cands=(html.match(/[A-Za-z0-9+\/_-]{400,}={0,2}/g)||[]).sort((x,y)=>y.length-x.length).slice(0,6);
+for(const c of cands){
+  let bin;try{bin=Uint8Array.from(atob(c.replace(/-/g,'+').replace(/_/g,'/')),ch=>ch.charCodeAt(0))}catch(e){tried.push('b64 fail len='+c.length);continue}
+  for(const fmt of ['gzip','deflate','deflate-raw']){
+    try{const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream(fmt))).text();
+      const v=JSON.parse(txt);if(isObj(v)&&txt.length>size){size=txt.length;data=v;tried.push('OK '+fmt+' b64='+c.length+' json='+txt.length)}break}
+    catch(e){tried.push(fmt+' fail b64='+c.length+' head='+[...bin.slice(0,3)].join(','))}}
+  if(!data){try{const v=JSON.parse(new TextDecoder().decode(bin));if(isObj(v)){data=v;size=bin.length;tried.push('OK plain b64='+c.length)}}catch(e){}}
+}
+if(!data){console.log('NO DATA FOUND. candidates='+cands.length+'\n'+tried.join('\n'));return}
 window.__raw=data;
-const L=['INDEX size: '+size];
+const L=['INDEX size: '+size+' | '+tried.filter(t=>t.startsWith('OK')).join('; ')];
 const desc=(v)=>Array.isArray(v)?'array['+v.length+']'+(v.length?' of '+(Array.isArray(v[0])?'array['+v[0].length+']':typeof v[0]):''):isObj(v)?'object{'+Object.keys(v).slice(0,8).join(',')+'}':typeof v+':'+String(v).slice(0,40);
 if(Array.isArray(data))L.push('TOP: '+desc(data));else Object.keys(data).slice(0,25).forEach(k=>L.push('KEY '+k+': '+desc(data[k])));
 // find tables: arrays of arrays / objects
