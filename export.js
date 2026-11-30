@@ -1,9 +1,11 @@
 (async()=>{
 const cp=typeof copy=='function'?copy:null;
 const isObj=x=>x&&typeof x=='object';
+const process=async(html,src)=>{
 let data=null,size=0;const tried=[];
-const html=document.documentElement.outerHTML;
-const cands=(html.match(/[A-Za-z0-9+\/_-]{400,}={0,2}/g)||[]).sort((x,y)=>y.length-x.length).slice(0,6);
+let m=html.match(/[A-Za-z0-9+\/_-]{400,}={0,2}/g)||[];
+if(!m.length)m=html.replace(/[\r\n]+\s*/g,'').match(/[A-Za-z0-9+\/_-]{400,}={0,2}/g)||[];
+const cands=m.sort((x,y)=>y.length-x.length).slice(0,6);
 for(const c of cands){
   let bin;try{bin=Uint8Array.from(atob(c.replace(/-/g,'+').replace(/_/g,'/')),ch=>ch.charCodeAt(0))}catch(e){tried.push('b64 fail len='+c.length);continue}
   for(const fmt of ['gzip','deflate','deflate-raw']){
@@ -12,7 +14,8 @@ for(const c of cands){
     catch(e){tried.push(fmt+' fail b64='+c.length+' head='+[...bin.slice(0,3)].join(','))}}
   if(!data){try{const v=JSON.parse(new TextDecoder().decode(bin));if(isObj(v)){data=v;size=bin.length;tried.push('OK plain b64='+c.length)}}catch(e){}}
 }
-if(!data){console.log('NO DATA FOUND. candidates='+cands.length+'\n'+tried.join('\n'));return}
+if(!data&&src=='page')return false;
+if(!data){console.log('NO DATA FOUND IN FILE. size='+html.length+' candidates='+cands.length+'\n'+tried.join('\n'));return true}
 window.__raw=data;
 const L=['INDEX size: '+size+' | '+tried.filter(t=>t.startsWith('OK')).join('; ')];
 const desc=(v)=>Array.isArray(v)?'array['+v.length+']'+(v.length?' of '+(Array.isArray(v[0])?'array['+v[0].length+']':typeof v[0]):''):isObj(v)?'object{'+Object.keys(v).slice(0,8).join(',')+'}':typeof v+':'+String(v).slice(0,40);
@@ -57,4 +60,16 @@ window.__hsse=out.join('\n');
 let copied=false;try{if(cp&&out.length){cp(window.__hsse);copied=true}}catch(e){}
 L.push('RESULT rows: '+Math.max(0,out.length-1)+(copied?' - COPIED, paste into Excel':' - NOT copied: type  copy(__hsse)  and press Enter, then paste into Excel'));
 console.log(L.join('\n'));
+return true};
+window.__hsseProcess=process;
+if(await process(document.documentElement.outerHTML,'page'))return;
+const bar=document.createElement('div');
+bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:999999;background:#ffe14d;color:#000;padding:18px;font:bold 18px sans-serif;text-align:center;border-bottom:3px solid #000';
+bar.innerHTML='STEP 2: click the button and choose your HSSE Explorer.html file &rarr; ';
+const inp=document.createElement('input');inp.type='file';inp.accept='.html,.htm';inp.style.fontSize='16px';bar.appendChild(inp);
+inp.onchange=async()=>{const f=inp.files[0];if(!f)return;bar.firstChild.textContent='Reading '+f.name+' ('+f.size+' bytes)... wait ';
+  const txt=await f.text();console.log('FILE '+f.name+' size='+f.size);await process(txt,'file');
+  bar.firstChild.textContent='Finished - look at the Console. ';inp.remove();setTimeout(()=>bar.remove(),8000)};
+document.body.appendChild(bar);
+console.log('Index is not in the page any more. A YELLOW BAR appeared at the top of the page: click the button there and choose your HSSE Explorer.html file.');
 })();
